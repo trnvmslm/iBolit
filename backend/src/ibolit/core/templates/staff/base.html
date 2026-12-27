@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · iBolit</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; background: #f4f8f6; color: #16302a; font: 16px/1.45 system-ui, sans-serif; }
+main { max-width: 1500px; margin: 0 auto; padding: 24px 16px; }
+header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
+h1 { flex: 1; margin: 0; font-size: 26px; }
+button { padding: 10px 16px; border: 0; border-radius: 10px; background: #0f7b5f; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+button.plain { background: #dcefe7; color: #0b5a46; }
+button:disabled { opacity: .6; cursor: default; }
+input, select { padding: 10px 12px; border: 1px solid #c4d6ce; border-radius: 10px; background: #fff; font: inherit; }
+form.login { display: grid; gap: 12px; max-width: 360px; }
+.card { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; padding: 16px; border-radius: 14px; background: #fff; }
+.card div { flex: 1; min-width: 220px; }
+.muted { color: #5c716a; }
+.message { margin: 0 0 16px; padding: 12px 14px; border-radius: 10px; background: #fdecea; color: #8c1d18; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.scroll { overflow-x: auto; border-radius: 14px; background: #fff; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 10px 12px; border-bottom: 1px solid #e4eeea; text-align: left; white-space: nowrap; }
+button.danger { background: #c0392b; }
+#call { position: fixed; inset: 0; background: #16302a; color: #fff; }
+#remote { width: 100%; height: 100%; object-fit: contain; }
+#local { position: absolute; top: 16px; right: 16px; width: 200px; border: 2px solid #fff; border-radius: 12px; transform: scaleX(-1); }
+#status { position: absolute; top: 45%; left: 0; right: 0; margin: 0; text-align: center; font-size: 20px; }
+.controls { position: absolute; bottom: 24px; left: 0; right: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>{% block heading %}{% endblock %}</h1>
+<button id="logout" class="plain" hidden>Выйти</button>
+</header>
+<p id="message" class="message" role="alert" hidden></p>
+<form id="login" class="login" hidden>
+<label for="phone">{% block login_label %}Телефон{% endblock %}</label>
+<input id="phone" autocomplete="username" required>
+<label for="password">Пароль</label>
+<input id="password" type="password" autocomplete="current-password" required>
+<button>Войти</button>
+</form>
+<section id="content" hidden>{% block content %}{% endblock %}</section>
+</main>
+{% block after %}{% endblock %}
+<script>
+const $ = (id) => document.getElementById(id);
+const STORE = "ibolit-" + location.pathname;
+let session = JSON.parse(sessionStorage.getItem(STORE) || "null");
+
+function save(value) {
+  session = value;
+  if (value) sessionStorage.setItem(STORE, JSON.stringify(value));
+  else sessionStorage.removeItem(STORE);
+}
+
+function showMessage(text) {
+  $("message").textContent = text || "";
+  $("message").hidden = !text;
+}
+
+function send(method, path, body, access) {
+  const headers = { "Accept-Language": "ru" };
+  if (body) headers["Content-Type"] = "application/json";
+  if (access) headers.Authorization = "Bearer " + access;
+  return fetch("/api/v1/" + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+}
+
+async function api(method, path, body) {
+  let response = await send(method, path, body, session?.access);
+  if (response.status === 401 && session) {
+    const renewed = await send("POST", "auth/token/refresh", { refresh: session.refresh });
+    if (!renewed.ok) {
+      save(null);
+      render();
+      throw new Error("Сессия закончилась. Войдите снова.");
+    }
+    save({ ...session, ...(await renewed.json()) });
+    response = await send(method, path, body, session.access);
+  }
+  const data = response.status === 204 ? null : await response.json();
+  if (!response.ok) throw new Error(data.title || "Ошибка сервера.");
+  return data;
+}
+
+async function attempt(action) {
+  showMessage("");
+  try {
+    await action();
+  } catch (error) {
+    showMessage(error instanceof TypeError ? "Нет связи с сервером." : error.message);
+  }
+}
+
+function render() {
+  $("login").hidden = Boolean(session);
+  $("content").hidden = !session;
+  $("logout").hidden = !session;
+}
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function start(role, wrongRole, load) {
+  $("login").addEventListener("submit", (event) => {
+    event.preventDefault();
+    attempt(async () => {
+      const response = await send("POST", "auth/login", { phone: $("phone").value, password: $("password").value });
+      const data = await response.json();
+      if (!response.ok) throw new Error(response.status === 401 ? "Неверный логин или пароль." : data.title);
+      if (data.user.role !== role) throw new Error(wrongRole);
+      $("password").value = "";
+      save({ access: data.access, refresh: data.refresh, name: data.user.full_name });
+      render();
+      await load();
+    });
+  });
+  $("logout").addEventListener("click", () => attempt(async () => {
+    await send("POST", "auth/logout", null, session.access);
+    save(null);
+    render();
+  }));
+  render();
+  if (session) attempt(load);
+}
+</script>
+{% block script %}{% endblock %}
+</body>
+</html>

@@ -10,6 +10,7 @@ urlpatterns = [
     path("consultations/<uuid:consultation_id>/video/join", v.VideoJoinView.as_view(), name="video-join"),
     path("consultations/<uuid:consultation_id>/video/reconnect", v.VideoJoinView.as_view(), name="video-reconnect"),
     path("consultations/<uuid:consultation_id>/video/events", v.VideoEventView.as_view(), name="video-events"),
+    path("consultations/<uuid:consultation_id>/video/signals", v.VideoSignalsView.as_view(), name="video-signals"),
     path("consultations/<uuid:consultation_id>/video/end", v.VideoEndView.as_view(), name="video-end"),
     path("consultations/<uuid:consultation_id>/request-video", v.RequestVideoView.as_view(), name="request-video"),
     path("consultations/<uuid:consultation_id>/summary", v.SummaryView.as_view(), name="summary"),

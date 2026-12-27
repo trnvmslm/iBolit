@@ -81,6 +81,7 @@ class MessageIn(StrictSerializer):
 
 class MessageCreateView(APIView):
     permission_classes = [IsPatient]
+    throttle_scope = "ai"
 
     @extend_schema(
         tags=TAG,

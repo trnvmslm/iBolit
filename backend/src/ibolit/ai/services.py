@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from django.db import transaction
+from django.utils import translation
 
 from ibolit.accounts.models import User
 from ibolit.ai import redflags
 from ibolit.ai.models import AiMessage, Conversation
 from ibolit.emergency.content import emergency_payload
-from ibolit.integrations.ai import AiRequest, AiTurn
+from ibolit.integrations.ai import AiRequest, AiTurn, detect_locale
 from ibolit.integrations.base import get_provider
 
 DISCLAIMER = "AI provides preliminary guidance and does not replace a medical professional."
@@ -39,10 +40,11 @@ def delete_conversation(conversation: Conversation) -> None:
     conversation.save(update_fields=["deleted_at", "updated_at"])
 
 
-def _emergency_result(flags: list[redflags.RedFlagRule]) -> dict[str, Any]:
-    emergency = emergency_payload()
+def _emergency_result(flags: list[redflags.RedFlagRule], locale: str) -> dict[str, Any]:
+    with translation.override(locale):
+        emergency = emergency_payload()
     return {
-        "reply_text": f"{emergency['home_banner']} {emergency['dialer_note']}",
+        "reply_text": f"{emergency['ai_banner']} {emergency['dialer_note']}",
         "recommended_specialty": None,
         "suggested_doctors": [],
         "urgency": "emergency",
@@ -71,6 +73,7 @@ def _suggest_doctors(slug: str | None) -> tuple[dict[str, Any] | None, list[dict
 @transaction.atomic
 def post_message(*, user: User, conversation: Conversation, text: str, quick_action: str = "", attachment_id: Any = None) -> tuple[AiMessage, AiMessage]:
     """Store the user's message and the assistant's structured answer."""
+    from ibolit.directory import selectors as directory
     from ibolit.files.models import StoredFile
 
     attachment = StoredFile.objects.filter(pk=attachment_id, owner=user).first() if attachment_id else None
@@ -78,13 +81,14 @@ def post_message(*, user: User, conversation: Conversation, text: str, quick_act
 
     flags = redflags.detect(text)
     if flags:
-        result = _emergency_result(flags)
+        result = _emergency_result(flags, detect_locale(text, user.language))
     else:
         history = list(conversation.messages.order_by("created_at"))[-10:]
         request = AiRequest(
             mode=QUICK_ACTIONS.get(quick_action, "triage"),  # type: ignore[arg-type]
             turns=[AiTurn("user" if m.role == "user" else "assistant", m.content) for m in history],
             locale=user.language, patient_first_name=user.first_name,
+            specialties=tuple(directory.specialties().values_list("slug", flat=True)),
         )
         reply = get_provider("ai").complete(request)
         specialty, doctors = _suggest_doctors(reply.recommended_specialty)

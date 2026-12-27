@@ -60,6 +60,7 @@ IsClinician = roles(Role.DOCTOR, Role.LAB_SPECIALIST)
 IsPharmacist = roles(Role.PHARMACIST)
 IsIntern = roles(Role.INTERN)
 IsStaff = roles(Role.SUPPORT, Role.ADMIN)
+IsClinicAdmin = roles(Role.ADMIN)
 
 
 def get_scoped_or_404[M: models.Model](queryset: models.QuerySet[M], **lookup: Any) -> M:

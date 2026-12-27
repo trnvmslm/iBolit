@@ -15,7 +15,8 @@ from rest_framework.views import APIView
 
 from ibolit.core import clock
 from ibolit.core.idempotency import idempotent
-from ibolit.core.policy import IsPatient, get_scoped_or_404
+from ibolit.core.pagination import paginate, parse_limit
+from ibolit.core.policy import IsClinicAdmin, IsPatient, get_scoped_or_404
 from ibolit.core.problems import NotFound, ValidationFailed
 from ibolit.core.serializers import StrictSerializer
 from ibolit.directory.models import ProviderOffering
@@ -239,3 +240,35 @@ class CalendarView(APIView):
         response["Content-Disposition"] = f'attachment; filename="ibolit-{appointment.code}.ics"'
         response["Cache-Control"] = "private, no-store"
         return response
+
+
+CLINIC_STATUSES = ("confirmed", "in_progress", "completed", "cancelled", "no_show")
+
+
+class ClinicBookingsView(APIView):
+    permission_classes = [IsClinicAdmin]
+
+    @extend_schema(
+        tags=["Clinic"],
+        summary="All bookings of the clinic, newest first (admin only)",
+        parameters=[
+            OpenApiParameter("date", str, description="YYYY-MM-DD (Almaty)"), OpenApiParameter("status", str, enum=CLINIC_STATUSES),
+            OpenApiParameter("cursor", str), OpenApiParameter("limit", int),
+        ],
+        responses={200: OpenApiTypes.OBJECT},
+    )
+    def get(self, request: Request) -> Response:
+        params = request.query_params
+        rows = Appointment.objects.filter(status__in=CLINIC_STATUSES).select_related(
+            "patient", "service", "provider__specialty", "payment", "consultation"
+        )
+        if params.get("status"):
+            if params["status"] not in CLINIC_STATUSES:
+                raise ValidationFailed([{"field": "status", "message": "Unknown status.", "code": "invalid"}])
+            rows = rows.filter(status=params["status"])
+        if params.get("date"):
+            start = dt.datetime.combine(_date(params["date"], "date"), dt.time.min, tzinfo=clock.clinic_tz())
+            rows = rows.filter(starts_at__gte=start, starts_at__lt=start + dt.timedelta(days=1))
+        page, cursor = paginate(rows, ordering=["-starts_at", "-id"], cursor=params.get("cursor"), limit=parse_limit(params.get("limit")))
+        items = [{**presenters.booking(a), "patient": {"full_name": a.patient.full_name, "phone": a.patient.phone}} for a in page]
+        return Response({"items": items, "next_cursor": cursor})

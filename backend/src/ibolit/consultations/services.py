@@ -24,8 +24,8 @@ from ibolit.consultations.models import (
     Preparation,
     VideoEvent,
     VideoSession,
+    VideoSignal,
 )
-from ibolit.integrations import video
 from ibolit.notifications.services import notify
 from ibolit.scheduling.models import Appointment
 
@@ -137,7 +137,7 @@ def _video_allowed(consultation: Consultation) -> bool:
     return consultation.appointment.mode == "video" or consultation.video_request_accepted_at is not None
 
 
-def join_video(actor: User, consultation: Consultation, *, reconnect: bool = False) -> tuple[VideoSession, video.VideoToken]:
+def join_video(actor: User, consultation: Consultation, *, reconnect: bool = False) -> tuple[VideoSession, VideoSignal]:
     """Only the patient and the doctor; from 5 minutes before the start until end + grace."""
     role = _participant_role(actor, consultation)
     if not _video_allowed(consultation):
@@ -153,7 +153,7 @@ def join_video(actor: User, consultation: Consultation, *, reconnect: bool = Fal
         session = VideoSession.objects.filter(consultation=consultation, status__in=["waiting", "active"]).first()
         if session is None:
             session = VideoSession.objects.create(
-                consultation=consultation, patient_id=consultation.patient_id, room_id=str(consultation.pk), status=VideoSession.Status.WAITING
+                consultation=consultation, patient_id=consultation.patient_id, room_id=consultation.pk.hex, status=VideoSession.Status.WAITING
             )
         if role == Role.PATIENT and consultation.patient_joined_at is None:
             consultation.patient_joined_at = now
@@ -171,10 +171,20 @@ def join_video(actor: User, consultation: Consultation, *, reconnect: bool = Fal
                 scheduling.mark_status(consultation.appointment, Appointment.Status.IN_PROGRESS)
         consultation.save()
         VideoEvent.objects.create(session=session, user=actor, type=VideoEvent.Type.RECONNECTED if reconnect else VideoEvent.Type.JOINED)
-    token = video.issue_token(room_id=session.room_id, user_id=str(actor.pk))
-    session.provider_mode = token.provider
-    session.save(update_fields=["provider_mode", "updated_at"])
-    return session, token
+        ready = VideoSignal.objects.create(consultation=consultation, sender=actor, type=VideoSignal.Type.READY)
+    return session, ready
+
+
+def _open_video_session(consultation: Consultation) -> VideoSession:
+    session = VideoSession.objects.filter(consultation=consultation, status__in=["waiting", "active"]).first()
+    if session is None:
+        raise InvalidState()
+    return session
+
+
+def send_video_signal(actor: User, consultation: Consultation, *, type: str, call_id: str, sdp: str) -> VideoSignal:
+    _open_video_session(consultation)
+    return VideoSignal.objects.create(consultation=consultation, sender=actor, type=type, call_id=call_id, sdp=sdp)
 
 
 VIDEO_EVENTS = {"left", "connection_lost", "muted", "unmuted", "camera_on", "camera_off"}
@@ -184,10 +194,7 @@ def report_video_event(actor: User, consultation: Consultation, event_type: str)
     _participant_role(actor, consultation)
     if event_type not in VIDEO_EVENTS:
         raise ApiError(code="validation_error", status_code=422)
-    session = VideoSession.objects.filter(consultation=consultation, status__in=["waiting", "active"]).first()
-    if session is None:
-        raise InvalidState()
-    VideoEvent.objects.create(session=session, user=actor, type=event_type)
+    VideoEvent.objects.create(session=_open_video_session(consultation), user=actor, type=event_type)
 
 
 def end_video(actor: User, consultation: Consultation) -> VideoSession | None:
@@ -196,6 +203,7 @@ def end_video(actor: User, consultation: Consultation) -> VideoSession | None:
     session = VideoSession.objects.filter(consultation=consultation, status__in=["waiting", "active"]).first()
     if session is None:
         return None
+    VideoSignal.objects.create(consultation=consultation, sender=actor, type=VideoSignal.Type.LEAVE)
     if role == Role.PATIENT:
         VideoEvent.objects.create(session=session, user=actor, type=VideoEvent.Type.LEFT)
         return session

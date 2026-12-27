@@ -1,4 +1,4 @@
-"""Chat (polling), video join (ZEGO token / mock), video request, signed summaries, access control."""
+"""Chat (polling), video join and call signals, video request, signed summaries, access control."""
 
 from __future__ import annotations
 
@@ -76,25 +76,35 @@ def test_outsiders_cannot_read_or_write_chat(booked: dict[str, Any], reference: 
         assert c.get(f"/api/v1/consultations/{booked['consultation'].pk}").status_code == 404
 
 
-def test_video_join_window_and_mock_token(booked: dict[str, Any], patient_client: APIClient, doctor_client: APIClient, freeze: Any) -> None:
+def test_video_join_window(booked: dict[str, Any], patient_client: APIClient, doctor_client: APIClient, freeze: Any) -> None:
     url = f"/api/v1/consultations/{booked['consultation'].pk}/video/join"
     assert problem(patient_client.post(url))["code"] == "video_window_closed"
     with freeze(at_local(16, 26)):
         r = patient_client.post(url)
         assert r.status_code == 200, r.content
         body = r.json()
-        assert body["provider"] == "mock" and body["room_id"] == str(booked["consultation"].pk) and body["token"]
-        assert r["X-Provider-Mode"] == "mock"
+        assert body["role"] == "patient" and body["last_signal_id"] and body["session_status"] == "waiting"
         assert doctor_client.post(url).json()["session_status"] == "active"
         assert client_for(UserFactory()).post(url).status_code == 404
         assert doctor_client.post(f"/api/v1/consultations/{booked['consultation'].pk}/video/end").json()["session_status"] == "ended"
 
 
-def test_zego_token04_when_keys_configured(booked: dict[str, Any], patient_client: APIClient, freeze: Any, settings: Any) -> None:
-    settings.ZEGO_APP_ID, settings.ZEGO_SERVER_SECRET, settings.VIDEO_PROVIDER = 123456789, "0123456789abcdef0123456789abcdef", "zego"
+def test_video_signals_reach_only_the_two_participants(booked: dict[str, Any], patient_client: APIClient, doctor_client: APIClient, freeze: Any) -> None:
+    base = f"/api/v1/consultations/{booked['consultation'].pk}/video"
+    offer = {"type": "offer", "call_id": "call-1", "sdp": "v=0\r\n"}
     with freeze(at_local(16, 26)):
-        body = patient_client.post(f"/api/v1/consultations/{booked['consultation'].pk}/video/join").json()
-    assert body["provider"] == "zego" and body["app_id"] == 123456789 and body["token"].startswith("04")
+        assert doctor_client.post(f"{base}/signals", offer).status_code == 409
+        doctor_cursor = doctor_client.post(f"{base}/join").json()["last_signal_id"]
+        patient_cursor = patient_client.post(f"{base}/join").json()["last_signal_id"]
+        ready = doctor_client.get(f"{base}/signals?after_id={doctor_cursor}").json()["items"]
+        assert [(s["type"], s["mine"]) for s in ready] == [("ready", False)]
+        assert doctor_client.post(f"{base}/signals", offer).status_code == 201
+        got = patient_client.get(f"{base}/signals?after_id={patient_cursor}").json()["items"]
+        assert [(s["type"], s["call_id"], s["sdp"]) for s in got] == [("offer", "call-1", "v=0\r\n")]
+        outsider = client_for(UserFactory())
+        assert outsider.get(f"{base}/signals?after_id=0").status_code == 404 and outsider.post(f"{base}/signals", offer).status_code == 404
+        doctor_client.post(f"{base}/end")
+        assert patient_client.get(f"{base}/signals?after_id={got[0]['id']}").json()["items"][0]["type"] == "leave"
 
 
 def test_request_video_and_doctor_accepts(patient_client: APIClient, doctor: Any, doctor_client: APIClient) -> None:
