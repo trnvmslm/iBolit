@@ -83,6 +83,8 @@ Each app: `models.py` → `services.py` (rules) → `selectors.py` (reads) → `
 
 # API guide for the iOS app
 
+Full guide in Russian with setup, accounts and response examples: [IOS_GUIDE.md](IOS_GUIDE.md).
+
 Base URL `http://localhost:8000/api/v1/`. Send `Authorization: Bearer <access>` on every call except the public ones
 (auth, `emergency`, `meta`, `services*`, `legal/privacy-policy`).
 

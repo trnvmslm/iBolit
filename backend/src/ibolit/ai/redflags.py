@@ -91,6 +91,46 @@ _COMPILED: tuple[tuple[RedFlagRule, tuple[str, ...]], ...] = tuple(
 )
 
 
+_SAFE_EXPRESSIONS = re.compile(
+    r"(?<= )(?:blood (?:test|pressure|sugar|count)\w*|анализ\w* крови|давлени\w* крови|групп\w* крови|кан (?:талдау|кысым)\w*)(?= )"
+)
+
+
+def _words(*alternatives: str) -> re.Pattern[str]:
+    return re.compile(rf"(?<= )(?:{'|'.join(alternatives)})(?= )")
+
+
+_BLOOD = _words("blood", "bloody", "кровь|крови|кровью", r"кровав\w*", r"кровохарк\w*", "кан|канды|каны|каным|канмен")
+_COUGH_OR_VOMIT = _words(
+    r"cough\w*", "sputum|phlegm|mucus", r"spit\w*|spat", r"vomit\w*", "throw up|threw up|throwing up",
+    r"кашл\w*|кашел\w*", r"мокрот\w*", r"рвот\w*|рвет|рвало|вырвало", r"плева\w*|плюю|плюе\w*|сплев\w*|сплюн\w*", r"\w*харка\w*",
+    r"жотел\w*", r"какырык\w*", r"кусу\w*|кусып|кустым|кусамын|кусады", r"тукир\w*",
+)
+_BLEEDING = _words(
+    r"bleed\w*|bled", r"кровотеч\w*|кровоточ\w*|кровит", "кровь идет|идет кровь|кровь течет|течет кровь",
+    r"кан (?:кет|аг)\w*", r"кана(?:п|й|у)\w*",
+)
+_HEAVY = _words(
+    r"lots?|heavy|heavily|severe|severely|badly|profuse\w*|nonstop", r"(?:wont|won t|doesn t|does not|not|can t|cannot) stop\w*",
+    r"сильн\w*|много|обильн\w*", r"не (?:останавлива|останов|прекраща)\w*", r"катты|коп|токтама\w*",
+)
+_CHEST = _words("chest", r"груд(?:ь|и|ью)", r"грудн\w* клетк\w*", r"кеуде\w*|кокире[кг]\w*")
+_CHEST_PAIN = _words(
+    r"hurt\w*|pain\w*|ach(?:e|es|ing)", r"press(?:ure|ing|es)", r"tight\w*|squeez\w*|crush\w*", r"burn\w*",
+    r"боль|боли|болью|болит|болят|болел\w*", r"дав(?:ит|ило|ящ\w*)|сдавлива\w*", r"жжет|жгло|жжени\w*", r"сжима\w*|сжало",
+    r"ауыр\w*", r"кыс(?:ып|ады|ыла|ылы)\w*", "ашып|ашиды|куйдирип",
+)
+_LOSS = _words(r"lost|los(?:e|es|ing|s)", r"(?:по)?теря\w*", r"тан(?:ып|ды|дым|ган|у)", r"жогалт\w*|айырыл\w*")
+_CONSCIOUSNESS = _words("consciousness", r"сознани\w*", r"есим\w*|есин\w*|естен")
+
+_COMBINATIONS: tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...] = (
+    ("severe_bleeding", _BLOOD, _COUGH_OR_VOMIT),
+    ("severe_bleeding", _BLEEDING, _HEAVY),
+    ("chest_pain", _CHEST, _CHEST_PAIN),
+    ("fainting", _LOSS, _CONSCIOUSNESS),
+)
+
+
 def _match(normalized: str, pattern: str) -> bool:
     # Patterns match on word starts so "faint" also catches "fainted", but "weakness"
     # inside an unrelated longer word does not.
@@ -99,4 +139,6 @@ def _match(normalized: str, pattern: str) -> bool:
 
 def detect(text: str) -> list[RedFlagRule]:
     normalized = normalize(text)
-    return [rule for rule, patterns in _COMPILED if any(_match(normalized, p) for p in patterns)]
+    checked = _SAFE_EXPRESSIONS.sub("|", normalized)
+    combined = {rule_id for rule_id, first, second in _COMBINATIONS if first.search(checked) and second.search(checked)}
+    return [rule for rule, patterns in _COMPILED if rule.id in combined or any(_match(normalized, p) for p in patterns)]
