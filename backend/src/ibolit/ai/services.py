@@ -40,7 +40,7 @@ def delete_conversation(conversation: Conversation) -> None:
     conversation.save(update_fields=["deleted_at", "updated_at"])
 
 
-def _emergency_result(flags: list[redflags.RedFlagRule], locale: str) -> dict[str, Any]:
+def _emergency_result(flags: list[redflags.RedFlagRule], locale: str, provider_mode: str = "rules") -> dict[str, Any]:
     with translation.override(locale):
         emergency = emergency_payload()
     return {
@@ -53,7 +53,7 @@ def _emergency_result(flags: list[redflags.RedFlagRule], locale: str) -> dict[st
         "suggested_actions": [{"type": "call_emergency", "label": emergency["call_label"], "number": emergency["number"]}],
         "disclaimer": DISCLAIMER,
         "label": AI_LABEL,
-        "provider_mode": "rules",
+        "provider_mode": provider_mode,
     }
 
 
@@ -80,9 +80,9 @@ def post_message(*, user: User, conversation: Conversation, text: str, quick_act
     question = AiMessage.objects.create(conversation=conversation, role=AiMessage.Role.USER, content=text, attachment=attachment)
 
     flags = redflags.detect(text)
-    if flags:
-        result = _emergency_result(flags, detect_locale(text, user.language))
-    else:
+    locale = detect_locale(text, user.language)
+    reply = None
+    if not flags:
         history = list(conversation.messages.order_by("created_at"))[-10:]
         request = AiRequest(
             mode=QUICK_ACTIONS.get(quick_action, "triage"),  # type: ignore[arg-type]
@@ -91,6 +91,11 @@ def post_message(*, user: User, conversation: Conversation, text: str, quick_act
             specialties=tuple(directory.specialties().values_list("slug", flat=True)),
         )
         reply = get_provider("ai").complete(request)
+    if reply is None:
+        result = _emergency_result(flags, locale)
+    elif reply.urgency == "emergency":
+        result = _emergency_result(flags, locale, reply.provider_mode)
+    else:
         specialty, doctors = _suggest_doctors(reply.recommended_specialty)
         name = specialty["name"] if specialty else None
         result = {

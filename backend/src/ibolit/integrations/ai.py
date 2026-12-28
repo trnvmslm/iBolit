@@ -139,6 +139,13 @@ SPECIALTY_KEYWORDS: dict[str, tuple[str, ...]] = {
         "back pain",
         "blood test",
         "test result",
+        "blood in stool",
+        "blood in my stool",
+        "blood in the stool",
+        "bloody stool",
+        "blood in urine",
+        "blood in my urine",
+        "blood in the urine",
         "hemoglobin",
         "haemoglobin",
         "cholesterol",
@@ -159,10 +166,22 @@ SPECIALTY_KEYWORDS: dict[str, tuple[str, ...]] = {
         "устал",
         "спин",
         "анализ",
+        "кровь в стуле",
+        "кровь в кале",
+        "кровь в моче",
+        "крови в стуле",
+        "крови в кале",
+        "крови в моче",
         "гемоглобин",
         "холестерин",
         "қызуы",
         "дене қыз",
+        "нәжісте қан",
+        "нәжісімде қан",
+        "зәрде қан",
+        "зәрімде қан",
+        "несепте қан",
+        "несебімде қан",
         "жөтел",
         "тамағым",
         "тамақ ауыр",
@@ -374,6 +393,7 @@ Fields of the JSON answer:
 - is_medical: true if the last message is about symptoms, health, lab results, medical terms or prescriptions, or answers your previous medical question. False for nonsense, random letters and any other topic.
 - reply: 2 to 4 short, simple sentences without spelling mistakes, written only in the language named in "Reply language".
 - specialty: the most suitable doctor from the allowed list, or "none".
+- is_emergency: true only if the symptoms in the last message may be life-threatening right now and the patient should call an ambulance, for example coughing or vomiting blood, chest pain, trouble breathing, loss of consciousness, signs of a stroke, heavy bleeding or thoughts of suicide. False for ordinary complaints, lab results and nonsense.
 
 If is_medical is true: explain in plain words what the complaint or the lab result can be related to, and say which doctor to see. For lab results, say what the indicator means and whether the value looks low, normal or high.
 Never state a diagnosis. Never name medicines, doses or treatment.
@@ -409,8 +429,9 @@ class GeminiProvider:
                         "is_medical": {"type": "boolean"},
                         "reply": {"type": "string"},
                         "specialty": {"type": "string", "enum": [*request.specialties, "none"]},
+                        "is_emergency": {"type": "boolean"},
                     },
-                    "required": ["is_medical", "reply", "specialty"],
+                    "required": ["is_medical", "reply", "specialty", "is_emergency"],
                 },
             },
         }
@@ -438,7 +459,8 @@ class GeminiProvider:
         )
         answer = json.loads(text)
         is_medical, reply, specialty = answer["is_medical"], answer["reply"], answer["specialty"]
-        if not isinstance(is_medical, bool) or not isinstance(reply, str) or not reply.strip():
+        is_emergency = answer["is_emergency"]
+        if not isinstance(is_medical, bool) or not isinstance(is_emergency, bool) or not isinstance(reply, str) or not reply.strip():
             raise ValueError("unexpected answer format")
         if specialty not in (*specialties, "none"):
             raise ValueError("unknown specialty")
@@ -447,7 +469,7 @@ class GeminiProvider:
             reply_text=reply.strip(),
             recommended_specialty=slug,
             confidence_band="medium",
-            urgency="routine",
+            urgency="emergency" if is_emergency else "routine",
             suggested_actions=["book_consultation", "see_recommended_specialists"] if slug else [],
             provider_mode="gemini",
         )
