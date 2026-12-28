@@ -58,7 +58,7 @@ def test_patient_journey(api_client: APIClient, doctor: Any, doctor_client: APIC
     with clock.override(at_local(16, 26)):
         assert doctor_client.get(f"/api/v1/doctor/appointments/{booking['id']}/shared/allergies_medications").status_code == 200
         video = me.post(f"/api/v1/consultations/{cid}/video/join").json()
-        assert video["token"] and video["room_id"] == cid
+        assert video["role"] == "patient" and video["last_signal_id"]
 
         # doctor signs the summary → it lands in the MedCard; doctor issues a prescription
         doctor_client.post(f"/api/v1/doctor/consultations/{cid}/summary", SUMMARY, format="json")

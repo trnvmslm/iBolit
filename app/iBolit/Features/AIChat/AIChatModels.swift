@@ -1,43 +1,57 @@
 import Foundation
 
-enum Urgency: String { case routine, recommend, urgent, emergency }
+// IOS_GUIDE §8. The assistant's reply is in `answer`; `message` only echoes the patient's text.
+struct AIAction: Decodable, Hashable { let type: String?; let label: String?; let number: String? }
+struct AIRedFlag: Decodable, Hashable { let id: String?; let label: String? }
+struct AIDoctorBrief: Decodable, Hashable, Identifiable { let id: String; let displayName: String; let rating: Double? }
+
+struct AIResult: Decodable, Hashable {
+    let headline: String?
+    let recommendedSpecialty: SpecialtyRef?
+    let suggestedDoctors: [AIDoctorBrief]?
+    let urgency: String?
+    let redFlagWarning: String?
+    let suggestedActions: [AIAction]?
+    let disclaimer: String?
+    let providerMode: String?
+
+    /// Decide the screen state from `urgency` only: `red_flag_warning` is always present.
+    var isEmergency: Bool { urgency == "emergency" }
+}
+
+struct AIMessageDTO: Decodable {
+    let id: String?
+    let role: String?
+    let text: String?
+    let result: AIResult?
+    let timeLabel: String?
+}
+struct AIReplyDTO: Decodable { let message: AIMessageDTO?; let answer: AIMessageDTO }
+struct AIConversationDTO: Decodable { let messages: [AIMessageDTO] }
+struct AIStartDTO: Decodable {
+    let id: String
+    let greeting: JSONValue?
+    var greetingText: String? { greeting?.string ?? greeting?.str("text", "message") }
+}
 
 struct ChatMessage: Identifiable, Hashable {
     let id: String
     let isUser: Bool
     let text: String
-    let date: Date
-    var urgency: Urgency? = nil
-    var specialty: String? = nil
+    let timeLabel: String
+    var result: AIResult? = nil
 
     var author: String { isUser ? "You" : "iBolit AI" }
-    var timeLabel: String { Self.formatter.string(from: date) }
-    private static let formatter: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
 
-    init(id: String = UUID().uuidString, isUser: Bool, text: String, date: Date = Date(), urgency: Urgency? = nil, specialty: String? = nil) {
-        self.id = id; self.isUser = isUser; self.text = text; self.date = date; self.urgency = urgency; self.specialty = specialty
+    init(id: String = UUID().uuidString, isUser: Bool, text: String, timeLabel: String? = nil, result: AIResult? = nil) {
+        self.id = id; self.isUser = isUser; self.text = text; self.result = result
+        self.timeLabel = timeLabel ?? Self.now()
     }
-
-    /// Tolerant mapping: the spec types these bodies as free-form objects.
-    init?(json: JSONValue) {
-        let node = json.find("assistant_message", "reply", "message", "answer") ?? json
-        guard let text = node.string ?? node.str("text", "content", "body") else { return nil }
-        let role = (node.str("role", "author", "sender") ?? "assistant").lowercased()
-        self.init(
-            id: node.str("id") ?? UUID().uuidString,
-            isUser: role == "user" || role == "patient",
-            text: text,
-            date: node.str("created_at", "sent_at").flatMap(Self.parseDate) ?? Date(),
-            urgency: json.str("urgency").flatMap { Urgency(rawValue: $0.lowercased()) },
-            specialty: { () -> String? in
-                guard let s = json.find("recommended_specialty", "suggested_specialty", "specialty") else { return nil }
-                return s.string ?? s.str("name", "title")
-            }()
-        )
+    init?(_ dto: AIMessageDTO) {
+        guard let text = dto.text else { return nil }
+        self.init(id: dto.id ?? UUID().uuidString, isUser: dto.role == "user", text: text, timeLabel: dto.timeLabel, result: dto.result)
     }
-
-    private static func parseDate(_ s: String) -> Date? {
-        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return f.date(from: s) ?? ISO8601DateFormatter().date(from: s)
+    private static func now() -> String {
+        let f = DateFormatter(); f.dateFormat = "HH:mm"; return f.string(from: Date())
     }
 }

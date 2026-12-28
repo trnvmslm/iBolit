@@ -9,16 +9,23 @@ final class HomeViewModel: ObservableObject {
 
     init(service: HomeService, router: Router) { self.service = service; self.router = router }
 
+    var emergencyNumber: String { state.value?.emergency?.number ?? AppConfig.emergencyNumber }
+
     var dateLine: String {
+        if let label = state.value?.greeting?.dateLabel { return label.uppercased() }
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US"); f.dateFormat = "EEEE, d MMMM"
         return f.string(from: Date()).uppercased()
     }
-    var greeting: String {
+    var headline: String {
+        if let text = state.value?.greeting?.text, !text.isEmpty { return text }
+        let greeting: String
         switch Calendar.current.component(.hour, from: Date()) {
-        case 5..<12: "Good morning"
-        case 12..<18: "Good afternoon"
-        default: "Good evening"
+        case 5..<12: greeting = "Good morning"
+        case 12..<18: greeting = "Good afternoon"
+        default: greeting = "Good evening"
         }
+        if let name = state.value?.greeting?.firstName, !name.isEmpty { return "\(greeting), \(name)" }
+        return greeting
     }
 
     func load() async {
@@ -27,26 +34,12 @@ final class HomeViewModel: ObservableObject {
         catch { state = .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription) }
     }
 
-    func complete(_ reminder: Reminder) async {
-        guard var content = state.value, let i = content.reminders.firstIndex(of: reminder) else { return }
-        content.reminders[i].isCompleted = true
-        state = .loaded(content)                       // optimistic
-        do { try await service.complete(reminder.id) }
-        catch {
-            content.reminders[i].isCompleted = false
-            state = .loaded(content)
-            router.show(error: error)
-        }
-    }
-
     // MARK: Navigation intents
     func askAI() { router.push(.aiChat(conversationID: nil)) }
-    func emergency() { router.present(.emergency) }
-    func openNotifications() { router.push(.notifications) }
-    func videoCall() { router.push(.services(category: .telehealth), on: .services) }
-    func bookConsultation() { router.select(.services) }
-    func chatWithSpecialist() { router.push(.doctors(specialty: nil)) }
-    func anonymousConsultation() { router.push(.aiChat(conversationID: nil)) }
-    func allReminders() { router.push(.reminders) }
-    func allArticles() { router.push(.articles) }
+    /// Dials straight away; iOS itself asks the user to confirm the call.
+    func emergency() { router.call(number: emergencyNumber, dialURI: state.value?.emergency?.dialUri) }
+    func videoCall() { router.select(.consultations) }
+    func bookConsultation() { router.push(.doctors(specialty: nil)) }
+    func openAppointment(_ c: ConsultationItem) { router.push(.consultation(id: c.id)) }
+    func openDoctor(_ d: DoctorCard) { router.push(.doctor(id: d.id)) }
 }

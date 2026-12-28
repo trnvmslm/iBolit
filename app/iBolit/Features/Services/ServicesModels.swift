@@ -46,12 +46,9 @@ struct ServiceItem: Identifiable, Hashable {
     init?(json: JSONValue) {
         guard let id = json.str("id", "service_id"), let name = json.str("name", "title") else { return nil }
         self.id = id; self.name = name
-        summary = json.str("summary", "description", "subtitle") ?? ""
+        summary = json["tagline"]?.string ?? json.str("summary", "description", "subtitle") ?? ""
         durationMinutes = json.find("duration_minutes", "duration_min", "duration")?.int
-        if let amount = json.find("price", "price_amount", "price_kzt")?.double {
-            let f = NumberFormatter(); f.numberStyle = .decimal; f.groupingSeparator = ","
-            priceText = "\(f.string(from: NSNumber(value: amount)) ?? "\(Int(amount))") ₸"
-        } else { priceText = json.str("price_label") ?? "" }
+        priceText = json["price"]?["display"]?.string ?? json["price"]?.string ?? json.str("price_label") ?? ""
         if let label = json.str("availability_label", "availability_text") { availabilityText = label }
         else if let n = json.find("providers_count", "available_count", "specialists_count")?.int {
             availabilityText = "\(n) specialist\(n == 1 ? "" : "s") available"

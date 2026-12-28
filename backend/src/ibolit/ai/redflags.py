@@ -32,10 +32,13 @@ RULES: tuple[RedFlagRule, ...] = (
     RedFlagRule("stroke_signs", "Sudden weakness, numbness or speech problems", (
         "sudden weakness", "weakness on one side", "one side of my body", "face drooping", "face is drooping", "drooping face",
         "slurred speech", "cant speak", "can't speak", "cannot speak", "trouble speaking", "numbness on one side",
-        "arm went numb", "cant move my arm", "can't move my arm", "weakness",
+        "arm went numb", "cant move my arm", "can't move my arm", "suddenly weak",
+        "weakness in one", "weakness in my left", "weakness in my right",
         "внезапная слабость", "слабость в руке", "онемела половина", "онемение половины", "перекосило лицо", "лицо перекосило",
-        "невнятная речь", "не могу говорить", "отнялась рука", "отнялась нога", "слабость",
-        "кенеттен алсиздик", "бетим кисайып", "бети кисайды", "сойлей алмаймын", "колым жансызданды", "алсиздик",
+        "невнятная речь", "не могу говорить", "отнялась рука", "отнялась нога",
+        "внезапно появилась слабость", "резкая слабость", "слабость в ноге", "слабость в правой", "слабость в левой", "слабость в одной",
+        "слабость с одной стороны",
+        "кенеттен алсиздик", "бетим кисайып", "бети кисайды", "сойлей алмаймын", "колым жансызданды",
     )),
     RedFlagRule("fainting", "Fainting or loss of consciousness", (
         "faint", "fainted", "fainting", "passed out", "pass out", "lost consciousness", "unconscious", "blacked out",

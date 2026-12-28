@@ -31,12 +31,11 @@ enum RootRoute: Hashable { case launch, auth, main }
 enum Route: Hashable {
     case aiChat(conversationID: String?)
     case services(category: ServiceCategory?)
-    case booking(serviceID: String, title: String)
-    case doctors(specialty: String?)
+    case doctors(specialty: SpecialtyRef?)
+    case doctor(id: String)
+    case booking(doctorID: String, doctorName: String, offering: Offering)
     case consultation(id: String)
-    case reminders
-    case articles
-    case notifications
+    case labResult(id: String, title: String)
 }
 
 enum SheetRoute: Identifiable, Hashable {

@@ -54,6 +54,14 @@ DOCTORS: list[dict[str, Any]] = [
      "years": 3, "rating": "0", "reviews": 0, "recommend": 0, "video": 9_000, "clinic": 11_000, "online": False, "unverified": True,
      "headline": "New on iBolit", "bio": "Licence check in progress.", "education": "MD · Kazakh National Medical University",
      "residency": "Neurology residency · 2023"},
+    {"phone": "+77010000006", "name": "Dr. Aliya Nurlanova", "specialty": "dentist", "service": "dentistry_consultation",
+     "years": 8, "rating": "4.8", "reviews": 76, "recommend": 96, "video": 9_000, "clinic": 12_000, "online": False,
+     "headline": "Calm and careful dental care", "bio": "Tooth pain, gum health and dental check-ups for adults.",
+     "education": "MD · Kazakh National Medical University", "residency": "Dentistry residency · 2018"},
+    {"phone": "+77010000007", "name": "Dr. Daniyar Akhmetov", "specialty": "traumatologist", "service": "traumatology_consultation",
+     "years": 11, "rating": "4.7", "reviews": 63, "recommend": 95, "video": 10_000, "clinic": 13_000, "online": False,
+     "headline": "Back on your feet", "bio": "Sprains, bruises, joint pain and recovery after injuries.",
+     "education": "MD · Astana Medical University", "residency": "Traumatology residency · 2015"},
 ]
 # (phone, name, role, provider kind, [(service code, price ₸)], minutes)
 STAFF = [

@@ -12,4 +12,5 @@ urlpatterns = [
     path("bookings/<uuid:appointment_id>/cancel", views.CancelView.as_view(), name="booking-cancel"),
     path("bookings/<uuid:appointment_id>/reschedule", views.RescheduleView.as_view(), name="booking-reschedule"),
     path("bookings/<uuid:appointment_id>/calendar.ics", views.CalendarView.as_view(), name="booking-calendar"),
+    path("clinic/bookings", views.ClinicBookingsView.as_view(), name="clinic-bookings"),
 ]

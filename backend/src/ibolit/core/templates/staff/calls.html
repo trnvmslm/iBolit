@@ -1,0 +1,193 @@
+{% extends "staff/base.html" %}
+{% block title %}{{ heading }}{% endblock %}
+{% block heading %}{{ heading }}{% endblock %}
+{% block content %}
+<div class="filters"><button id="reload" class="plain">Обновить</button></div>
+<div id="list"></div>
+{% endblock %}
+{% block after %}
+<div id="call" hidden>
+<video id="remote" autoplay playsinline></video>
+<video id="local" autoplay playsinline muted></video>
+<p id="status" role="status"></p>
+<div class="controls">
+<button id="mic" class="plain">Выключить микрофон</button>
+<button id="camera" class="plain">Выключить камеру</button>
+<button id="hangup" class="danger">Завершить</button>
+</div>
+</div>
+{% endblock %}
+{% block script %}
+<script>
+const ROLE = "{{ role }}";
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let call = null;
+
+async function loadConsultations() {
+  const data = await api("GET", "consultations?tab=upcoming&limit=100");
+  const cards = data.items.map((item) => {
+    const card = element("article", "", "card");
+    const info = element("div");
+    const name = ROLE === "doctor" ? item.patient.first_name : item.doctor.display_name;
+    info.append(element("strong", `${name} · ${item.when.relative}`), element("div", item.service, "muted"));
+    card.append(info);
+    if (item.mode === "video") {
+      const button = element("button", "Войти в звонок");
+      button.addEventListener("click", () => attempt(async () => {
+        button.disabled = true;
+        try {
+          await joinCall(item.id);
+        } finally {
+          button.disabled = false;
+        }
+      }));
+      card.append(button);
+    } else {
+      card.append(element("span", "Приём в клинике", "muted"));
+    }
+    return card;
+  });
+  $("list").replaceChildren(...(cards.length ? cards : [element("p", "Предстоящих приёмов нет.", "muted")]));
+}
+
+async function openMedia() {
+  if (!navigator.mediaDevices) throw new Error("Камера доступна только по адресу http://localhost:8000. Откройте страницу на компьютере, где запущен сервер.");
+  try {
+    return await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+  } catch {
+    throw new Error("Нет доступа к камере или микрофону. Разрешите доступ в браузере и закройте другие программы с камерой.");
+  }
+}
+
+async function joinCall(id) {
+  const media = await openMedia();
+  let joined;
+  try {
+    joined = await api("POST", `consultations/${id}/video/join`);
+  } catch (error) {
+    media.getTracks().forEach((track) => track.stop());
+    throw error;
+  }
+  call = { path: `consultations/${id}/video/`, media, cursor: joined.last_signal_id, peer: null, callId: null };
+  $("local").srcObject = media;
+  $("mic").textContent = "Выключить микрофон";
+  $("camera").textContent = "Выключить камеру";
+  $("call").hidden = false;
+  waitForPeer();
+  poll(call);
+  if (ROLE === "doctor") await sendOffer(call);
+}
+
+function waitForPeer(text) {
+  $("remote").srcObject = null;
+  $("status").textContent = text || (ROLE === "doctor" ? "Ждём пациента…" : "Ждём врача…");
+}
+
+function openPeer(current, callId) {
+  current.peer?.close();
+  const peer = new RTCPeerConnection();
+  current.peer = peer;
+  current.callId = callId;
+  current.media.getTracks().forEach((track) => peer.addTrack(track, current.media));
+  peer.addEventListener("track", (event) => {
+    if (peer === current.peer) $("remote").srcObject = event.streams[0];
+  });
+  peer.addEventListener("connectionstatechange", () => {
+    if (peer !== current.peer || current !== call) return;
+    if (peer.connectionState === "connected") $("status").textContent = "";
+    if (peer.connectionState === "disconnected") $("status").textContent = "Связь прервалась. Восстанавливаем…";
+    if (peer.connectionState === "failed") {
+      waitForPeer();
+      if (ROLE === "doctor") sendOffer(current).catch(() => waitForPeer("Не удалось восстановить связь."));
+    }
+  });
+  return peer;
+}
+
+async function describe(peer, description) {
+  await peer.setLocalDescription(description);
+  if (peer.iceGatheringState !== "complete") {
+    const gathered = new Promise((resolve) => {
+      peer.addEventListener("icegatheringstatechange", () => peer.iceGatheringState === "complete" && resolve());
+    });
+    await Promise.race([gathered, pause(2000)]);
+  }
+  return peer.localDescription.sdp;
+}
+
+async function sendOffer(current) {
+  const callId = crypto.randomUUID();
+  const peer = openPeer(current, callId);
+  const sdp = await describe(peer, await peer.createOffer());
+  if (peer === current.peer && current === call) await api("POST", current.path + "signals", { type: "offer", call_id: callId, sdp });
+}
+
+async function sendAnswer(current, signal) {
+  const peer = openPeer(current, signal.call_id);
+  await peer.setRemoteDescription({ type: "offer", sdp: signal.sdp });
+  const sdp = await describe(peer, await peer.createAnswer());
+  if (current === call) await api("POST", current.path + "signals", { type: "answer", call_id: signal.call_id, sdp });
+}
+
+async function handle(current, signal) {
+  if (signal.type === "ready" && signal.mine) return closeCall("Звонок открыт в другой вкладке.");
+  if (signal.mine) return;
+  if (signal.type === "ready" && ROLE === "doctor") await sendOffer(current);
+  if (signal.type === "offer" && ROLE === "patient") await sendAnswer(current, signal);
+  if (signal.type === "answer" && signal.call_id === current.callId && current.peer.signalingState === "have-local-offer") {
+    await current.peer.setRemoteDescription({ type: "answer", sdp: signal.sdp });
+  }
+  if (signal.type === "leave") {
+    if (ROLE === "patient") return closeCall("Врач завершил звонок.");
+    current.peer.close();
+    waitForPeer("Пациент вышел. Ждём, если он вернётся…");
+  }
+}
+
+async function poll(current) {
+  while (current === call) {
+    try {
+      const data = await api("GET", `${current.path}signals?after_id=${current.cursor}`);
+      for (const signal of data.items) {
+        if (current !== call) return;
+        current.cursor = signal.id;
+        await handle(current, signal);
+      }
+    } catch {
+      if (!session) return closeCall("Сессия закончилась. Войдите снова.");
+      if (current === call && current.peer?.connectionState !== "connected") $("status").textContent = "Нет связи с сервером. Пробуем снова…";
+    }
+    await pause(1000);
+  }
+}
+
+async function closeCall(text) {
+  const current = call;
+  if (!current) return;
+  call = null;
+  current.peer?.close();
+  current.media.getTracks().forEach((track) => track.stop());
+  $("remote").srcObject = null;
+  $("local").srcObject = null;
+  $("call").hidden = true;
+  if (session) await attempt(loadConsultations);
+  if (text) showMessage(text);
+}
+
+function toggle(button, kind, on, off) {
+  const [track] = kind === "audio" ? call.media.getAudioTracks() : call.media.getVideoTracks();
+  track.enabled = !track.enabled;
+  button.textContent = track.enabled ? on : off;
+}
+
+$("mic").addEventListener("click", () => toggle($("mic"), "audio", "Выключить микрофон", "Включить микрофон"));
+$("camera").addEventListener("click", () => toggle($("camera"), "video", "Выключить камеру", "Включить камеру"));
+$("hangup").addEventListener("click", async () => {
+  const path = call.path;
+  await attempt(() => api("POST", path + "end"));
+  await closeCall();
+});
+$("reload").addEventListener("click", () => attempt(loadConsultations));
+start(ROLE, ROLE === "doctor" ? "Эта страница только для врачей." : "Эта страница только для пациентов.", loadConsultations);
+</script>
+{% endblock %}

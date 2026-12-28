@@ -24,7 +24,10 @@ class ProviderTimeout(ProviderError):
 
 
 REGISTRY: dict[str, dict[str, str]] = {
-    "ai": {"mock": "ibolit.integrations.ai.MockAIProvider"},
+    "ai": {
+        "mock": "ibolit.integrations.ai.MockAIProvider",
+        "gemini": "ibolit.integrations.ai.GeminiProvider",
+    },
     "payment": {"mock": "ibolit.integrations.payments.MockPaymentProvider"},
     "apple": {"mock": "ibolit.integrations.apple.MockAppleVerifier"},
 }

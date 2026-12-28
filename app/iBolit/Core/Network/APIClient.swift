@@ -4,6 +4,7 @@ import Foundation
 protocol APIClientProtocol: Sendable {
     func json(_ endpoint: Endpoint) async throws -> JSONValue
     func run(_ endpoint: Endpoint) async throws
+    func send<T: Decodable>(_ endpoint: Endpoint, as type: T.Type) async throws -> T
     func setOnSessionExpired(_ handler: @escaping @Sendable () async -> Void) async
 }
 
@@ -32,7 +33,7 @@ actor APIClient: APIClientProtocol {
     func json(_ endpoint: Endpoint) async throws -> JSONValue {
         let data = try await perform(endpoint)
         if data.isEmpty { return .null }
-        return try decoder.decode(JSONValue.self, from: data)
+        return try JSONDecoder().decode(JSONValue.self, from: data)   // plain decoder: keep server key names intact
     }
 
     func run(_ endpoint: Endpoint) async throws { _ = try await perform(endpoint) }
@@ -86,6 +87,7 @@ actor APIClient: APIClientProtocol {
         r.httpMethod = e.method.rawValue
         r.setValue("application/json", forHTTPHeaderField: "Accept")
         r.setValue(Locale.preferredLanguages.first, forHTTPHeaderField: "Accept-Language")
+        for (k, v) in e.headers { r.setValue(v, forHTTPHeaderField: k) }
         if e.requiresAuth, let t = tokenStore.accessToken { r.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization") }
         if let body = e.body {
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")

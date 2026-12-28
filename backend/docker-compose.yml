@@ -25,6 +25,20 @@ services:
     depends_on:
       db: { condition: service_healthy }
 
+  backup:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: db
+      PGUSER: ibolit
+      PGPASSWORD: ibolit
+      PGDATABASE: ibolit
+      TZ: Asia/Almaty
+    volumes: ["./backups:/backups", "./scripts:/scripts:ro"]
+    command: ["sh", "-c", "while true; do sh /scripts/backup_db.sh || echo 'Backup failed'; sleep 86400; done"]
+    init: true
+    depends_on:
+      db: { condition: service_healthy }
+
 volumes:
   pgdata:
   media:

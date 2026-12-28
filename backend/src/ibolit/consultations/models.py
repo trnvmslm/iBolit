@@ -141,7 +141,6 @@ class VideoSession(BaseModel):
     started_at = models.DateTimeField(null=True, blank=True)
     ended_at = models.DateTimeField(null=True, blank=True)
     duration_seconds = models.PositiveIntegerField(default=0)
-    provider_mode = models.CharField(max_length=8, default="mock")
 
     class Meta:
         db_table = "consultations_video_session"
@@ -165,6 +164,23 @@ class VideoEvent(BaseModel):
 
     class Meta:
         db_table = "consultations_video_event"
+
+
+class VideoSignal(models.Model):
+    class Type(models.TextChoices):
+        READY = "ready"
+        OFFER = "offer"
+        ANSWER = "answer"
+        LEAVE = "leave"
+
+    consultation = models.ForeignKey(Consultation, on_delete=models.CASCADE, related_name="video_signals")
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    type = models.CharField(max_length=8, choices=Type.choices)
+    call_id = models.CharField(max_length=64, blank=True, default="")
+    sdp = models.TextField(blank=True, default="")
+
+    class Meta:
+        db_table = "consultations_video_signal"
 
 
 class ConsultationSummary(BaseModel):

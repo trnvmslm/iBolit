@@ -18,6 +18,16 @@ final class AIChatViewModel: ObservableObject {
 
     var canSend: Bool { !input.trimmingCharacters(in: .whitespaces).isEmpty && !isSending && conversationID != nil }
 
+    /// Last red-flag text the server sent; shown as the static warning under the chat.
+    var redFlagWarning: String {
+        messages.last(where: { $0.result?.redFlagWarning != nil })?.result?.redFlagWarning
+            ?? "Sudden severe headache, weakness or fainting? Call Emergency 103 now."
+    }
+    var disclaimer: String {
+        messages.last(where: { $0.result?.disclaimer != nil })?.result?.disclaimer
+            ?? "AI provides preliminary guidance and does not replace a medical professional."
+    }
+
     func start() async {
         guard messages.isEmpty else { return }
         isStarting = true; defer { isStarting = false }
@@ -35,15 +45,14 @@ final class AIChatViewModel: ObservableObject {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         input = ""; isSending = true; defer { isSending = false }
         messages.append(ChatMessage(isUser: true, text: text))
-        do {
-            let reply = try await service.send(text, in: id)
-            messages.append(reply)
-            if reply.urgency == .emergency { router.present(.emergency) }
-        } catch { router.show(error: error) }
+        do { messages.append(try await service.send(text, in: id)) }     // can take up to ~5 s
+        catch { router.show(error: error) }
     }
 
     // MARK: Navigation intents
-    func seeSpecialists(_ specialty: String?) { router.push(.doctors(specialty: specialty)) }
-    func callEmergency() { router.present(.emergency) }
-    func close() { router.pop() }
+    func seeSpecialists(_ specialty: SpecialtyRef) { router.push(.doctors(specialty: specialty)) }
+    func openDoctor(_ doctor: AIDoctorBrief) { router.push(.doctor(id: doctor.id)) }
+    func callEmergency(_ action: AIAction? = nil) {
+        router.call(number: action?.number ?? AppConfig.emergencyNumber)
+    }
 }

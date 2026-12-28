@@ -48,6 +48,24 @@ SPECIALTIES = [
             "kk": "Көру және көз денсаулығы",
         },
     ),
+    (
+        "dentist",
+        {"en": "Dentist", "ru": "Стоматолог", "kk": "Стоматолог"},
+        {
+            "en": "Teeth and gum health",
+            "ru": "Здоровье зубов и дёсен",
+            "kk": "Тіс және қызыл иек денсаулығы",
+        },
+    ),
+    (
+        "traumatologist",
+        {"en": "Traumatologist", "ru": "Травматолог", "kk": "Травматолог"},
+        {
+            "en": "Injuries, joints and bones",
+            "ru": "Травмы, суставы и кости",
+            "kk": "Жарақаттар, буындар және сүйектер",
+        },
+    ),
 ]
 
 SEGMENTS = [
@@ -156,6 +174,30 @@ SERVICES = [
         },
         {"en": "Speak with a licensed doctor"},
         {"en": "Vision and eye health with a licensed ophthalmologist."},
+        ["video", "in_clinic"],
+        30,
+        10_000,
+        False,
+    ),
+    (
+        "dentistry_consultation",
+        "specialists",
+        "dentist",
+        {"en": "Dentistry consultation", "ru": "Консультация стоматолога", "kk": "Стоматолог кеңесі"},
+        {"en": "Speak with a licensed doctor"},
+        {"en": "Tooth pain, gum problems and dental care advice."},
+        ["video", "in_clinic"],
+        30,
+        9_000,
+        False,
+    ),
+    (
+        "traumatology_consultation",
+        "specialists",
+        "traumatologist",
+        {"en": "Traumatology consultation", "ru": "Консультация травматолога", "kk": "Травматолог кеңесі"},
+        {"en": "Speak with a licensed doctor"},
+        {"en": "Sprains, bruises, joint pain and recovery after injuries."},
         ["video", "in_clinic"],
         30,
         10_000,

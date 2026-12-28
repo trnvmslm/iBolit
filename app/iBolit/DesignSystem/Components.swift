@@ -60,7 +60,7 @@ struct Chip: View {
 struct BrandHeader: View {
     var showAvatar = false
     var initials = ""
-    var onBell: () -> Void
+    var onBell: (() -> Void)? = nil
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "waveform.path.ecg")
@@ -68,7 +68,7 @@ struct BrandHeader: View {
                 .frame(width: 32, height: 32).background(Theme.primary, in: RoundedRectangle(cornerRadius: 9))
             Text("iBolit").font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.textPrimary)
             Spacer()
-            Button(action: onBell) { Image(systemName: "bell").foregroundStyle(Theme.primary) }
+            if let onBell { Button(action: onBell) { Image(systemName: "bell").foregroundStyle(Theme.primary) } }
             if showAvatar {
                 Text(initials).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.primary)
                     .frame(width: 36, height: 36).background(Theme.mintStrong, in: Circle())

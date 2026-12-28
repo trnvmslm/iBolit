@@ -34,4 +34,5 @@ media/
 .DS_Store
 Thumbs.db
 media/
+backups/
 .test-media/

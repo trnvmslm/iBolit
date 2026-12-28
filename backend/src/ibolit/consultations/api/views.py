@@ -15,7 +15,7 @@ from rest_framework.views import APIView
 
 from ibolit.consent.models import Scope
 from ibolit.consultations import presenters, selectors, services
-from ibolit.consultations.models import ChatThread, Consultation, Preparation
+from ibolit.consultations.models import ChatThread, Consultation, Preparation, VideoSignal
 from ibolit.core.pagination import paginate, parse_limit
 from ibolit.core.policy import IsPatient, get_scoped_or_404, roles
 from ibolit.core.problems import NotFound, ValidationFailed
@@ -107,17 +107,44 @@ class VideoJoinView(APIView):
     @extend_schema(
         tags=TAG,
         summary="Join the video consultation (from 5 minutes before start)",
-        description="Returns a ZEGOCLOUD room token (provider 'mock' without ZEGO keys). 409 video_window_closed outside the window.",
+        description="WebRTC call. Poll video/signals starting from last_signal_id. 409 video_window_closed outside the window.",
         request=None,
         responses={200: OpenApiTypes.OBJECT},
     )
     def post(self, request: Request, consultation_id: uuid.UUID) -> Response:
         c = _consultation(request, consultation_id)
-        session, token = services.join_video(request.user, c, reconnect=request.path.endswith("reconnect"))
-        return Response({
-            "provider": token.provider, "app_id": token.app_id, "room_id": token.room_id, "user_id": token.user_id,
-            "token": token.token, "expires_at": token.expires_at, "session_status": session.status,
-        })
+        session, ready = services.join_video(request.user, c, reconnect=request.path.endswith("reconnect"))
+        return Response({"role": _viewer_role(request), "last_signal_id": ready.pk, "session_status": session.status})
+
+
+class VideoSignalIn(StrictSerializer):
+    type = serializers.ChoiceField(choices=["offer", "answer"])
+    call_id = serializers.CharField(max_length=64)
+    sdp = serializers.CharField(max_length=50_000, trim_whitespace=False)
+
+
+class VideoSignalsView(APIView):
+    permission_classes = [IsParticipant]
+
+    @extend_schema(
+        tags=TAG, summary="New call signals: ready, offer, answer, leave (poll every second)",
+        parameters=[OpenApiParameter("after_id", int, required=True)], responses={200: OpenApiTypes.OBJECT},
+    )
+    def get(self, request: Request, consultation_id: uuid.UUID) -> Response:
+        c = _consultation(request, consultation_id)
+        after_id = serializers.IntegerField(min_value=0).run_validation(request.query_params.get("after_id"))
+        rows = VideoSignal.objects.filter(consultation=c, pk__gt=after_id).order_by("pk")
+        return Response({"items": [
+            {"id": s.pk, "type": s.type, "mine": s.sender_id == request.user.pk, "call_id": s.call_id, "sdp": s.sdp} for s in rows
+        ]})
+
+    @extend_schema(tags=TAG, summary="Send a WebRTC offer (doctor) or answer (patient)", request=VideoSignalIn, responses={201: OpenApiTypes.OBJECT})
+    def post(self, request: Request, consultation_id: uuid.UUID) -> Response:
+        c = _consultation(request, consultation_id)
+        data = VideoSignalIn(data=request.data)
+        data.is_valid(raise_exception=True)
+        signal = services.send_video_signal(request.user, c, **data.validated_data)
+        return Response({"id": signal.pk}, status=201)
 
 
 class VideoEventIn(StrictSerializer):

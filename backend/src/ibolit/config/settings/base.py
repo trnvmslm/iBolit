@@ -103,9 +103,8 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "EXCEPTION_HANDLER": "ibolit.core.problems.problem_exception_handler",
     "UNAUTHENTICATED_USER": None,
-    # Throttling only on auth endpoints (views set throttle_scope = "auth").
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"auth": "30/min"},
+    "DEFAULT_THROTTLE_RATES": {"auth": "30/min", "ai": "20/min"},
     "TEST_REQUEST_DEFAULT_FORMAT": "json",
 }
 SIMPLE_JWT = {
@@ -147,10 +146,8 @@ PROVIDERS = {
     "payment": env.str("PAYMENT_PROVIDER", default="mock"),
     "apple": env.str("APPLE_PROVIDER", default="mock"),
 }
-# Video: ZEGOCLOUD issues the call token; without keys (or VIDEO_PROVIDER=mock) a mock token is returned.
-VIDEO_PROVIDER: str = env.str("VIDEO_PROVIDER", default="zego")
-ZEGO_APP_ID: int = env.int("ZEGO_APP_ID", default=0)
-ZEGO_SERVER_SECRET: str = env.str("ZEGO_SERVER_SECRET", default="")
+AI_API_KEY: str = env.str("AI_API_KEY", default="")
+AI_MODEL: str = env.str("AI_MODEL", default="gemini-3.5-flash-lite")
 
 FEATURE_FLAGS: dict[str, bool] = {
     "pharmacy": env.bool("FLAG_PHARMACY", default=True),
@@ -165,7 +162,7 @@ FREE_CANCELLATION_HOURS = 2
 CONSENT_LEAD_MINUTES = 60
 CONSENT_DURATION_HOURS = 24
 CONSENT_MAX_WINDOW_HOURS = 72
-VIDEO_JOIN_EARLY_MINUTES = 5
+VIDEO_JOIN_EARLY_MINUTES: int = env.int("VIDEO_JOIN_EARLY_MINUTES", default=5)
 VIDEO_GRACE_MINUTES = 15
 APPOINTMENT_REMINDER_MINUTES = 15
 PHARMACY_DELIVERY_FEE_MINOR = 60_000  # 600 ₸ in tiyn

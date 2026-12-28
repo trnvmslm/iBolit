@@ -1,0 +1,58 @@
+{% extends "staff/base.html" %}
+{% block title %}Записи клиники{% endblock %}
+{% block heading %}Записи клиники{% endblock %}
+{% block login_label %}Логин{% endblock %}
+{% block content %}
+<div class="filters">
+<input id="date" type="date" aria-label="Дата">
+<select id="status" aria-label="Статус">
+<option value="">Все статусы</option>
+<option value="confirmed">Подтверждена</option>
+<option value="in_progress">Идёт приём</option>
+<option value="completed">Завершена</option>
+<option value="cancelled">Отменена</option>
+<option value="no_show">Пациент не пришёл</option>
+</select>
+<button id="reload" class="plain">Обновить</button>
+</div>
+<div class="scroll">
+<table>
+<thead><tr><th>Код</th><th>Время</th><th>Пациент</th><th>Телефон</th><th>Врач</th><th>Услуга</th><th>Формат</th><th>Сумма</th><th>Статус</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+</div>
+<p id="empty" class="muted" hidden>Записей нет.</p>
+<p><button id="more" class="plain" hidden>Показать ещё</button></p>
+{% endblock %}
+{% block script %}
+<script>
+const STATUS = Object.fromEntries([...$("status").options].map((option) => [option.value, option.textContent]));
+let cursor = null;
+
+async function loadBookings(append) {
+  const query = new URLSearchParams({ limit: 50 });
+  if ($("date").value) query.set("date", $("date").value);
+  if ($("status").value) query.set("status", $("status").value);
+  if (append) query.set("cursor", cursor);
+  const data = await api("GET", "clinic/bookings?" + query);
+  const rows = data.items.map((item) => {
+    const row = element("tr");
+    row.append(...[
+      item.code, `${item.when.date}, ${item.when.time_range}`, item.patient.full_name, item.patient.phone, item.doctor.display_name,
+      item.service, item.mode === "video" ? "Видео" : "В клинике", item.total.display, STATUS[item.status],
+    ].map((text) => element("td", text)));
+    return row;
+  });
+  if (append) $("rows").append(...rows);
+  else $("rows").replaceChildren(...rows);
+  cursor = data.next_cursor;
+  $("more").hidden = !cursor;
+  $("empty").hidden = $("rows").children.length > 0;
+}
+
+for (const id of ["date", "status"]) $(id).addEventListener("change", () => attempt(() => loadBookings(false)));
+$("reload").addEventListener("click", () => attempt(() => loadBookings(false)));
+$("more").addEventListener("click", () => attempt(() => loadBookings(true)));
+start("admin", "Эта страница только для администратора клиники.", () => loadBookings(false));
+</script>
+{% endblock %}

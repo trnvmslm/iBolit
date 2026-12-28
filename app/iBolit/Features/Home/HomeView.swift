@@ -6,19 +6,19 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                BrandHeader(showAvatar: true, initials: initials, onBell: viewModel.openNotifications)
+                BrandHeader(showAvatar: true, initials: viewModel.state.value?.greeting?.firstName?.prefix(1).uppercased() ?? "")
                 VStack(alignment: .leading, spacing: 4) {
                     Text(viewModel.dateLine).font(.caption1).foregroundStyle(Theme.textSecondary)
-                    Text("\(viewModel.greeting)\(name)").font(.largeTitle1).foregroundStyle(Theme.textPrimary)
+                    Text(viewModel.headline).font(.largeTitle1).foregroundStyle(Theme.textPrimary)
                     Text("A little care goes a long way.").foregroundStyle(Theme.textSecondary)
                 }
                 aiCard
-                PrimaryButton(title: "Emergency 103", systemImage: "phone.fill", fill: Theme.emergency, action: viewModel.emergency)
+                PrimaryButton(title: "Emergency \(viewModel.emergencyNumber)", systemImage: "phone.fill", fill: Theme.emergency, action: viewModel.emergency)
                 quickActions
                 StateView(state: viewModel.state, retry: { Task { await viewModel.load() } }) { content in
                     VStack(alignment: .leading, spacing: 20) {
-                        remindersSection(content.reminders)
-                        if let article = content.article { articleSection(article) }
+                        if let next = content.nextAppointment { appointmentSection(next) }
+                        if !content.doctors.isEmpty { doctorsSection(content.doctors) }
                     }
                 }
             }
@@ -30,9 +30,6 @@ struct HomeView: View {
         .refreshable { await viewModel.load() }
     }
 
-    private var name: String { viewModel.state.value.map { $0.firstName.isEmpty ? "" : ", \($0.firstName)" } ?? "" }
-    private var initials: String { viewModel.state.value?.firstName.prefix(1).uppercased() ?? "" }
-
     private var aiCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -40,8 +37,8 @@ struct HomeView: View {
                 Spacer()
                 Image(systemName: "heart.text.square").foregroundStyle(Theme.primary)
             }
-            Text("What's bothering you?").font(.largeTitle1).foregroundStyle(Theme.textPrimary)
-            Text("Describe your symptoms and AI will help you find the right specialist.")
+            Text(viewModel.state.value?.aiTitle ?? "What's bothering you?").font(.largeTitle1).foregroundStyle(Theme.textPrimary)
+            Text(viewModel.state.value?.aiHint ?? "Describe your symptoms and AI will help you find the right specialist.")
                 .font(.bodySecondary).foregroundStyle(Theme.textSecondary)
             PrimaryButton(title: "Ask iBolit AI", systemImage: "sparkles", action: viewModel.askAI)
         }
@@ -50,14 +47,13 @@ struct HomeView: View {
                     in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
+    /// Chat with a doctor and anonymous questions are out of scope (IOS_GUIDE §14–15), so only two actions remain.
     private var quickActions: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: "How can we help?")
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
                 tile("Video Call", "video", viewModel.videoCall)
                 tile("Book Consultation", "calendar.badge.plus", viewModel.bookConsultation)
-                tile("Chat with Specialist", "bubble.left", viewModel.chatWithSpecialist)
-                tile("Anonymous Consultation", "shield.lefthalf.filled", viewModel.anonymousConsultation)
             }
         }
     }
@@ -72,54 +68,19 @@ struct HomeView: View {
         }.buttonStyle(.plain)
     }
 
-    private func remindersSection(_ items: [Reminder]) -> some View {
+    private func appointmentSection(_ c: ConsultationItem) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Smart Reminder", actionTitle: "View all", action: viewModel.allReminders)
-            ForEach(items) { r in
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 12) {
-                        Image(systemName: r.icon).foregroundStyle(Theme.primary)
-                            .frame(width: 40, height: 40).background(Theme.mint, in: RoundedRectangle(cornerRadius: 12))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(r.title).font(.cardTitle)
-                            Text(r.subtitle).font(.bodySecondary).foregroundStyle(Theme.textSecondary)
-                        }
-                        Spacer()
-                        Text(r.timeLabel).font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.primary)
-                    }
-                    HStack {
-                        Chip(text: r.kindLabel)
-                        Spacer()
-                        if r.isCompleted {
-                            Label("Completed", systemImage: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.textSecondary)
-                        } else {
-                            Button("Mark completed") { Task { await viewModel.complete(r) } }
-                                .font(.system(size: 14, weight: .semibold))
-                        }
-                    }
-                }
-                .padding(16).card().opacity(r.isCompleted ? 0.7 : 1)
-            }
+            SectionHeader(title: "Next appointment")
+            Button { viewModel.openAppointment(c) } label: { ConsultationCard(item: c) }.buttonStyle(.plain)
         }
     }
 
-    private func articleSection(_ a: Article) -> some View {
+    private func doctorsSection(_ doctors: [DoctorCard]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "For a healthier you", actionTitle: "All news", action: viewModel.allArticles)
-            VStack(alignment: .leading, spacing: 0) {
-                AsyncImage(url: a.imageURL) { $0.resizable().scaledToFill() } placeholder: { Theme.mint }
-                    .frame(height: 170).clipped()
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text(a.category).font(.caption1).foregroundStyle(Theme.primary)
-                        Spacer()
-                        if let m = a.readMinutes { Text("\(m) min read").font(.caption1).foregroundStyle(Theme.textSecondary) }
-                    }
-                    Text(a.title).font(.titleSection)
-                    Text(a.summary).font(.bodySecondary).foregroundStyle(Theme.textSecondary)
-                }.padding(16)
+            SectionHeader(title: "Recommended doctors")
+            ForEach(doctors) { d in
+                Button { viewModel.openDoctor(d) } label: { DoctorRowView(doctor: d) }.buttonStyle(.plain)
             }
-            .card().clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
         }
     }
 }

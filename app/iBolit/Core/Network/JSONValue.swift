@@ -2,7 +2,7 @@ import Foundation
 
 /// Untyped JSON. The OpenAPI schema declares most response bodies as free-form objects,
 /// so features map this into typed domain models in one place (see `*Mapper` helpers).
-enum JSONValue: Decodable, Hashable {
+enum JSONValue: Codable, Hashable {
     case string(String), number(Double), bool(Bool), object([String: JSONValue]), array([JSONValue]), null
 
     init(from decoder: Decoder) throws {
@@ -14,6 +14,18 @@ enum JSONValue: Decodable, Hashable {
         else if let v = try? c.decode([JSONValue].self) { self = .array(v) }
         else if let v = try? c.decode([String: JSONValue].self) { self = .object(v) }
         else { throw DecodingError.dataCorruptedError(in: c, debugDescription: "Unsupported JSON") }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .string(let v): try c.encode(v)
+        case .number(let v): try c.encode(v)
+        case .bool(let v): try c.encode(v)
+        case .object(let v): try c.encode(v)
+        case .array(let v): try c.encode(v)
+        case .null: try c.encodeNil()
+        }
     }
 
     var string: String? {

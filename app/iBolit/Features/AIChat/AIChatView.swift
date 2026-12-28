@@ -20,10 +20,10 @@ struct AIChatView: View {
                         }
                         ForEach(viewModel.messages) { m in
                             bubble(m).id(m.id)
-                            if let specialty = m.specialty, !m.isUser { recommendation(specialty) }
-                            if m.urgency == .emergency { warning }
+                            if !m.isUser, let result = m.result { resultView(result) }
                         }
                         if viewModel.isSending || viewModel.isStarting { ProgressView().padding(.leading) }
+                        warning
                         disclaimer
                     }
                     .padding(16)
@@ -52,11 +52,35 @@ struct AIChatView: View {
         .frame(maxWidth: .infinity, alignment: m.isUser ? .trailing : .leading)
     }
 
-    private func recommendation(_ specialty: String) -> some View {
+    /// Three cases (IOS_GUIDE §8): emergency → call button; specialty advice → card; otherwise text only.
+    @ViewBuilder
+    private func resultView(_ r: AIResult) -> some View {
+        if r.isEmergency {
+            let action = r.suggestedActions?.first { $0.type == "call_emergency" }
+            PrimaryButton(title: action?.label ?? "Call Emergency \(AppConfig.emergencyNumber)", systemImage: "phone.fill", fill: Theme.emergency) {
+                viewModel.callEmergency(action)
+            }
+        } else if let specialty = r.recommendedSpecialty {
+            recommendation(r, specialty)
+        }
+    }
+
+    private func recommendation(_ r: AIResult, _ specialty: SpecialtyRef) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("A \(specialty.lowercased()) may help", systemImage: "brain.head.profile").font(.cardTitle)
-            Text("Specialists are available today. Choose a doctor to discuss your symptoms.")
-                .font(.bodySecondary).foregroundStyle(Theme.textSecondary)
+            Label(r.headline ?? "A \(specialty.name.lowercased()) may help", systemImage: "brain.head.profile").font(.cardTitle)
+            if let blurb = specialty.blurb {
+                Text(blurb).font(.bodySecondary).foregroundStyle(Theme.textSecondary)
+            }
+            ForEach(r.suggestedDoctors ?? []) { d in
+                Button { viewModel.openDoctor(d) } label: {
+                    HStack {
+                        Text(d.displayName).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                        Spacer()
+                        if let rating = d.rating { Label(String(format: "%.1f", rating), systemImage: "star.fill").font(.caption1) }
+                    }
+                    .padding(12).background(.white, in: RoundedRectangle(cornerRadius: 12))
+                }.buttonStyle(.plain)
+            }
             PrimaryButton(title: "See recommended specialists", systemImage: "arrow.right") { viewModel.seeSpecialists(specialty) }
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -64,8 +88,8 @@ struct AIChatView: View {
     }
 
     private var warning: some View {
-        Button(action: viewModel.callEmergency) {
-            Label("Sudden severe headache, weakness or fainting? Call Emergency 103 now.", systemImage: "exclamationmark.triangle")
+        Button { viewModel.callEmergency() } label: {
+            Label(viewModel.redFlagWarning, systemImage: "exclamationmark.triangle")
                 .font(.bodySecondary).foregroundStyle(Theme.emergency).multilineTextAlignment(.leading)
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.emergencyTint, in: RoundedRectangle(cornerRadius: 16))
@@ -73,7 +97,7 @@ struct AIChatView: View {
     }
 
     private var disclaimer: some View {
-        Label("AI provides preliminary guidance and does not replace a medical professional.", systemImage: "checkmark.shield")
+        Label(viewModel.disclaimer, systemImage: "checkmark.shield")
             .font(.bodySecondary).foregroundStyle(Theme.primaryDark)
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.mint, in: RoundedRectangle(cornerRadius: 16))

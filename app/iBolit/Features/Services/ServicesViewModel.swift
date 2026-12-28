@@ -45,6 +45,6 @@ final class ServicesViewModel: ObservableObject {
         if category.isEmergency { router.present(.emergency) }
         else { router.push(.services(category: category), on: .services) }
     }
-    func book(_ item: ServiceItem) { router.push(.booking(serviceID: item.id, title: item.name)) }
-    func openNotifications() { router.push(.notifications) }
+    /// Booking starts from a doctor's page; the API has no service → doctor link, so show all doctors.
+    func book(_ item: ServiceItem) { router.push(.doctors(specialty: nil)) }
 }

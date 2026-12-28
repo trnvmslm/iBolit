@@ -49,9 +49,27 @@ final class Router: ObservableObject {
     }
 
     // MARK: External
-    func call(_ number: String) {
-        guard let url = URL(string: "tel://\(number)") else { return }
-        UIApplication.shared.open(url)
+    /// Starts a phone call. iOS shows its own "Call …?" confirmation.
+    /// Fails on devices without telephony (Simulator, Wi-Fi iPad): then an alert tells the user to dial manually.
+    func call(number: String = AppConfig.emergencyNumber, dialURI: String? = nil) {
+        let dialable = number.filter { $0.isNumber || $0 == "+" }
+        // Only accept a server-provided tel: URI; anything else falls back to the number.
+        let url = dialURI.flatMap { $0.hasPrefix("tel:") ? URL(string: $0) : nil } ?? URL(string: "tel:\(dialable)")
+        guard let url else { return }
+        UIApplication.shared.open(url) { [weak self] success in
+            guard !success else { return }
+            Task { @MainActor in
+                self?.alert = AlertItem(title: "Can't place the call",
+                                        message: "This device can't make phone calls. Dial \(dialable) from a phone.")
+            }
+        }
+    }
+
+    /// After a successful booking: leave the booking flow and show the new consultation.
+    func showConsultation(_ id: String) {
+        popToRoot(on: selectedTab)
+        paths[.consultations] = [.consultation(id: id)]
+        selectedTab = .consultations
     }
 
     func resetAll() {

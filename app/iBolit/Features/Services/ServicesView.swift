@@ -7,7 +7,7 @@ struct ServicesView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                if isRoot { BrandHeader(onBell: viewModel.openNotifications) }
+                if isRoot { BrandHeader() }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(viewModel.title).font(.largeTitle1).foregroundStyle(Theme.textPrimary)
                     if isRoot { Text("Explore services in Almaty").foregroundStyle(Theme.textSecondary) }
